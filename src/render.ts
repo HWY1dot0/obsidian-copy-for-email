@@ -1,4 +1,5 @@
 import { App, Component, MarkdownRenderer } from 'obsidian';
+import { unwrapEnclosingQuote } from './quote';
 
 // Fixed render width so diagrams rasterize at a sane, email-like column width.
 const RENDER_WIDTH_PX = 700;
@@ -86,6 +87,7 @@ export async function renderMarkdownOffscreen(
 export async function renderSelectionOffscreen(range: Range): Promise<RenderedMarkdown> {
   const { wrap, inner } = createOffscreenContainer();
   inner.appendChild(range.cloneContents());
+  unwrapEnclosingQuote(inner);
   const dispose = (): void => {
     wrap.remove();
   };

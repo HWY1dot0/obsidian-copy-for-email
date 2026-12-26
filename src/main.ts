@@ -12,6 +12,7 @@ import {
 import { writeRichClipboard } from './clipboard';
 import { buildEmailHtml, emailify, EmailifyStats, stripEmailAttributes } from './emailify';
 import { CHAT_MARKERS, MINIMAL_MARKERS, PlainTextMarkers, toPlainText } from './plaintext';
+import { selectionWithoutEnclosingQuote } from './quote';
 import { RenderedMarkdown, renderMarkdownOffscreen, renderSelectionOffscreen } from './render';
 import { CopyForEmailSettings, DEFAULT_SETTINGS, PT_MARKER_KEYS, PtMarkerKey } from './settings';
 
@@ -91,7 +92,7 @@ export default class CopyForEmailPlugin extends Plugin {
   }
 
   private async copySelection(editor: Editor, ctx: MarkdownView | MarkdownFileInfo): Promise<void> {
-    const markdown = editor.getSelection();
+    const markdown = selectionWithoutEnclosingQuote(editor);
     if (markdown.trim()) {
       await this.runCopy(markdown, ctx.file?.path ?? '');
       return;
