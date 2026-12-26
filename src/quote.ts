@@ -55,7 +55,7 @@ export function unwrapEnclosingQuote(root: HTMLElement): void {
   let el: Element = root;
   for (;;) {
     const content = Array.from(el.childNodes).filter(hasContent);
-    if (content.length !== 1 || !(content[0] instanceof Element)) return;
+    if (content.length !== 1 || !isElement(content[0])) return;
     const only: Element = content[0];
     const tag = only.tagName.toLowerCase();
     if (tag === 'blockquote') {
@@ -69,9 +69,14 @@ export function unwrapEnclosingQuote(root: HTMLElement): void {
   }
 }
 
+// Not instanceof: nodes from a pop-out window have that window's own Element.
+function isElement(node: Node): node is Element {
+  return node.nodeType === Node.ELEMENT_NODE;
+}
+
 function hasContent(node: Node): boolean {
   if (node.textContent?.trim()) return true;
-  if (!(node instanceof Element)) return false;
+  if (!isElement(node)) return false;
   const media = 'img, svg, canvas, video, audio, iframe, input, hr, mjx-container';
   return node.matches(media) || node.querySelector(media) !== null;
 }
