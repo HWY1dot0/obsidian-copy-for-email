@@ -6,17 +6,21 @@
   "scripts": {
     "dev": "node esbuild.config.mjs",
     "build": "node esbuild.config.mjs production",
-    "check": "tsc --noEmit"
+    "check": "tsc --noEmit",
+    "test": "node --test tests/*.test.cjs"
   },
   "license": "MIT",
   "devDependencies": {
+    "@types/markdown-it": "^14.2.0",
     "@types/node": "^20.14.0",
     "esbuild": "^0.21.5",
+    "jsdom": "^26.1.0",
     "obsidian": "^1.5.7-1",
     "tslib": "^2.6.3",
     "typescript": "^5.4.5"
   },
   "dependencies": {
+    "markdown-it": "^15.2.2",
     "modern-screenshot": "^4.5.0"
   }
 }

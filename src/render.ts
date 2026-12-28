@@ -54,6 +54,7 @@ export async function renderMarkdownOffscreen(
   app: App,
   markdown: string,
   sourcePath: string,
+  withoutQuote = false,
 ): Promise<RenderedMarkdown> {
   const { wrap, inner } = createOffscreenContainer();
 
@@ -68,6 +69,7 @@ export async function renderMarkdownOffscreen(
 
   try {
     await MarkdownRenderer.render(app, markdown, inner, sourcePath, component);
+    if (withoutQuote) unwrapEnclosingQuote(inner);
     await waitForDynamicBlocks(inner);
     await waitForAssets(inner);
     await nextAnimationFrame();
@@ -84,10 +86,10 @@ export async function renderMarkdownOffscreen(
  * view). The clone is attached and laid out so diagrams can still be measured
  * and rasterized; Mermaid/MathJax are already processed in the live DOM.
  */
-export async function renderSelectionOffscreen(range: Range): Promise<RenderedMarkdown> {
+export async function renderSelectionOffscreen(range: Range, withoutQuote = false): Promise<RenderedMarkdown> {
   const { wrap, inner } = createOffscreenContainer();
   inner.appendChild(range.cloneContents());
-  unwrapEnclosingQuote(inner);
+  if (withoutQuote) unwrapEnclosingQuote(inner);
   const dispose = (): void => {
     wrap.remove();
   };

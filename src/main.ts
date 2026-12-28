@@ -12,7 +12,7 @@ import {
 import { writeRichClipboard } from './clipboard';
 import { buildEmailHtml, emailify, EmailifyStats, stripEmailAttributes } from './emailify';
 import { CHAT_MARKERS, MINIMAL_MARKERS, PlainTextMarkers, toPlainText } from './plaintext';
-import { selectionWithoutEnclosingQuote } from './quote';
+import { prepareUnquotedSelection } from './quote';
 import { RenderedMarkdown, renderMarkdownOffscreen, renderSelectionOffscreen } from './render';
 import { CopyForEmailSettings, DEFAULT_SETTINGS, PT_MARKER_KEYS, PtMarkerKey } from './settings';
 
@@ -46,6 +46,17 @@ export default class CopyForEmailPlugin extends Plugin {
     });
 
     this.addCommand({
+      id: 'copy-selection-without-quote',
+      name: 'Copy selection without enclosing quote',
+      checkCallback: (checking: boolean) => {
+        const view = this.app.workspace.getActiveViewOfType(MarkdownView);
+        if (!view) return false;
+        if (!checking) void this.copySelection(view.editor, view, true);
+        return true;
+      },
+    });
+
+    this.addCommand({
       id: 'copy-note',
       name: 'Copy note',
       checkCallback: (checking: boolean) => {
@@ -65,6 +76,14 @@ export default class CopyForEmailPlugin extends Plugin {
             .setIcon('mail')
             .onClick(() => {
               void this.copySelection(editor, ctx);
+            }),
+        );
+        menu.addItem((item) =>
+          item
+            .setTitle('Copy for email and chat (without enclosing quote)')
+            .setIcon('mail')
+            .onClick(() => {
+              void this.copySelection(editor, ctx, true);
             }),
         );
       }),
@@ -91,27 +110,30 @@ export default class CopyForEmailPlugin extends Plugin {
     new Notice('Open a markdown note first.');
   }
 
-  private async copySelection(editor: Editor, ctx: MarkdownView | MarkdownFileInfo): Promise<void> {
-    const markdown = selectionWithoutEnclosingQuote(editor);
+  private async copySelection(editor: Editor, ctx: MarkdownView | MarkdownFileInfo, withoutQuote = false): Promise<void> {
+    const markdown = editor.getSelection();
     if (markdown.trim()) {
-      await this.runCopy(markdown, ctx.file?.path ?? '');
+      const prepared = withoutQuote
+        ? prepareUnquotedSelection(editor)
+        : { markdown, unwrap: false };
+      await this.runCopy(prepared.markdown, ctx.file?.path ?? '', prepared.unwrap);
       return;
     }
     // Reading view: the selection is rendered DOM, not editor text.
-    if (await this.copyDomSelection(ctx)) return;
+    if (await this.copyDomSelection(ctx, withoutQuote)) return;
     new Notice('Select some text first, or use "Copy note".');
   }
 
   // Copy an already-rendered selection (reading view) by cloning the live DOM
   // and running it through the same email pipeline.
-  private async copyDomSelection(ctx: MarkdownView | MarkdownFileInfo): Promise<boolean> {
+  private async copyDomSelection(ctx: MarkdownView | MarkdownFileInfo, withoutQuote = false): Promise<boolean> {
     const sel = activeWindow.getSelection();
     if (!sel || sel.rangeCount === 0 || sel.isCollapsed) return false;
     const range = sel.getRangeAt(0);
     const node = range.commonAncestorContainer;
     const el = node.nodeType === Node.ELEMENT_NODE ? (node as Element) : node.parentElement;
     if (!el?.closest('.markdown-preview-view')) return false;
-    await this.runCopyPipeline(() => renderSelectionOffscreen(range), ctx.file?.path ?? '');
+    await this.runCopyPipeline(() => renderSelectionOffscreen(range, withoutQuote), ctx.file?.path ?? '');
     return true;
   }
 
@@ -128,8 +150,8 @@ export default class CopyForEmailPlugin extends Plugin {
     await this.runCopy(markdown, file.path);
   }
 
-  private async runCopy(markdown: string, sourcePath: string): Promise<void> {
-    await this.runCopyPipeline(() => renderMarkdownOffscreen(this.app, markdown, sourcePath), sourcePath);
+  private async runCopy(markdown: string, sourcePath: string, withoutQuote = false): Promise<void> {
+    await this.runCopyPipeline(() => renderMarkdownOffscreen(this.app, markdown, sourcePath, withoutQuote), sourcePath);
   }
 
   private async runCopyPipeline(build: () => Promise<RenderedMarkdown>, sourcePath: string): Promise<void> {

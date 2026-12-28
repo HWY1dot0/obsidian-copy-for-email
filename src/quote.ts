@@ -1,66 +1,90 @@
-import { Editor } from 'obsidian';
+import type { Editor } from 'obsidian';
+import MarkdownIt from 'markdown-it';
 
-// Text picked from inside a quote is wanted for itself, so the quote level(s)
-// that enclose the whole selection are dropped. Quotes that are only part of
-// the selection, and callouts selected with their title line, stay as they are.
+// Parse source block boundaries, not the rendered content. Obsidian's own
+// renderer still produces all rich text, embeds, callouts and math.
+const parser = new MarkdownIt();
+const QUOTE_PREFIX = /^(?: {0,3}> ?)+/;
 
-const QUOTE_MARK = /^ {0,3}> ?/;
-const CALLOUT_TITLE = /^ {0,3}> ?\[![^\]]+\]/;
-
-/** The editor's selection as markdown, without the quote marks around all of it. */
-export function selectionWithoutEnclosingQuote(editor: Editor): string {
-  const selection = editor.getSelection();
-  if (editor.listSelections().length !== 1) return selection;
-
-  const from = editor.getCursor('from');
-  const to = editor.getCursor('to');
-  // Whole lines, because the selection may start behind the first quote mark.
-  const lines: { text: string; start: number; end: number }[] = [];
-  for (let n = from.line; n <= to.line; n++) {
-    const text = editor.getLine(n);
-    lines.push({
-      text,
-      start: n === from.line ? from.ch : 0,
-      end: n === to.line ? to.ch : text.length,
-    });
-  }
-
-  // Lines at either end that add no text (e.g. the cursor at the start of the
-  // line below the quote) don't decide whether the selection is inside it.
-  const isEmpty = (l: { text: string; start: number; end: number }): boolean =>
-    !l.text.slice(l.start, l.end).trim();
-  while (lines.length > 0 && isEmpty(lines[0])) lines.shift();
-  while (lines.length > 0 && isEmpty(lines[lines.length - 1])) lines.pop();
-  if (lines.length === 0) return selection;
-
-  let stripped = false;
-  while (
-    lines.every((l) => QUOTE_MARK.test(l.text)) &&
-    !CALLOUT_TITLE.test(lines[0].text)
-  ) {
-    for (const l of lines) {
-      const mark = QUOTE_MARK.exec(l.text)?.[0].length ?? 0;
-      l.text = l.text.slice(mark);
-      l.start = Math.max(0, l.start - mark);
-      l.end = Math.max(0, l.end - mark);
-    }
-    stripped = true;
-  }
-  if (!stripped) return selection;
-  return lines.map((l) => l.text.slice(l.start, l.end)).join('\n');
+export interface PreparedSelection {
+  markdown: string;
+  unwrap: boolean;
 }
 
-/** Same for a rendered selection: unwrap quotes that hold all of its content. */
+/** Preserve source context for the explicit unquote command only. */
+export function prepareUnquotedSelection(editor: Editor): PreparedSelection {
+  const markdown = editor.getSelection();
+  const unchanged = { markdown, unwrap: false };
+  if (!markdown.trim() || editor.listSelections().length !== 1) return unchanged;
+  const from = editor.getCursor('from');
+  const to = editor.getCursor('to');
+  // End at the beginning of the next line is not part of that line.
+  const last = to.ch === 0 && to.line > from.line ? to.line - 1 : to.line;
+  const tokens = parser.parse(editor.getValue(), {});
+  const contains = (map: [number, number] | null) =>
+    map !== null && map[0] <= from.line && last < map[1];
+  const quotes = tokens.filter(t => t.type === 'blockquote_open' && contains(t.map));
+
+  // A literal ">" selected from within a code fence is not a quote.
+  // Render the selected code in a fresh fence so it stays literal even when
+  // the original opening/closing markers are outside the selection.
+  const code = tokens.find(t => (t.type === 'fence' || t.type === 'code_block') && contains(t.map));
+  // A fence may be unclosed, in which case its last mapped line is code too.
+  const closing = code?.type === 'fence' && code.map
+    ? editor.getLine(code.map[1] - 1).replace(QUOTE_PREFIX, '').trim()
+    : '';
+  const closed = code?.type === 'fence' && code.map &&
+    code.map[1] > code.map[0] + 1 &&
+    closing.length >= code.markup.length &&
+    closing.split('').every(c => c === code.markup[0]);
+  if (code?.map && (code.type === 'code_block' ||
+      (from.line > code.map[0] && last < code.map[1] - (closed ? 1 : 0)))) {
+    const lines: string[] = [];
+    for (let n = from.line; n <= last; n++) {
+      const line = editor.getLine(n);
+      let prefix = 0;
+      // Remove only the actual enclosing quote prefixes, never a code >.
+      for (const _ of quotes) {
+        const mark = /^ {0,3}> ?/.exec(line.slice(prefix));
+        if (!mark) break;
+        prefix += mark[0].length;
+      }
+      const start = Math.max(prefix, n === from.line ? from.ch : 0);
+      const end = n === to.line ? to.ch : line.length;
+      lines.push(line.slice(start, end));
+    }
+    const selected = lines.join('\n');
+    let fenceLength = 3;
+    for (const match of selected.matchAll(/`+/g)) fenceLength = Math.max(fenceLength, match[0].length + 1);
+    const fence = '`'.repeat(fenceLength);
+    return { markdown: fence + '\n' + selected + '\n' + fence, unwrap: false };
+  }
+
+  if (!quotes.length) return unchanged;
+  // A partial first line may start behind its quote prefix. Restore only the
+  // omitted syntax; let the markdown renderer handle lazy continuation lines,
+  // nested blocks and fenced code instead of stripping > from each line.
+  const first = editor.getLine(from.line);
+  const prefix = QUOTE_PREFIX.exec(first)?.[0];
+  const restored = prefix !== undefined
+    ? prefix.slice(0, Math.min(from.ch, prefix.length))
+    : '> '.repeat(quotes.length);
+  return { markdown: restored + markdown, unwrap: true };
+}
+
+/** Unwrap only quotes that enclose the entire rendered selection.
+ * Leave mixed content, callouts, and literal code alone.
+ */
 export function unwrapEnclosingQuote(root: HTMLElement): void {
   let el: Element = root;
   for (;;) {
     const content = Array.from(el.childNodes).filter(hasContent);
     if (content.length !== 1 || !isElement(content[0])) return;
-    const only: Element = content[0];
+    const only = content[0];
     const tag = only.tagName.toLowerCase();
     if (tag === 'blockquote') {
-      root.replaceChildren(...Array.from(only.childNodes));
-      el = root;
+      only.replaceWith(...Array.from(only.childNodes));
+      // Re-evaluate the same parent, preserving any Obsidian wrapper divs.
     } else if (tag === 'div' && !only.classList.contains('callout')) {
       el = only;
     } else {
