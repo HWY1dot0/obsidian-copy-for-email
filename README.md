@@ -17,6 +17,7 @@ Plain markdown copied out of Obsidian pastes as raw syntax (`**bold**`, `# headi
 ## Usage
 
 - **Copy selection** — command palette, or right-click a selection → *Copy for email and chat* (editing view). Works in reading view too: select rendered text, then run the command.
+- **Copy selection without enclosing quote** — use the command palette (editing or reading view), or the separate right-click item in editing view, to copy a draft kept inside a quote as ordinary text. The regular Copy selection, Copy note and ribbon actions keep their existing behavior. Mixed prose and quoted text are not flattened.
 - **Copy note** — copies the active note (frontmatter excluded; optionally prepends the title).
 - **Ribbon button** — the mail icon in the left ribbon copies the current selection, or the whole note when nothing is selected.
 

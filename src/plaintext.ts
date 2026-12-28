@@ -234,7 +234,9 @@ function inlineText(el: Element, m: PlainTextMarkers, noEmphasis = false): strin
   let out = '';
   for (const node of Array.from(el.childNodes)) {
     if (node.nodeType === Node.TEXT_NODE) {
-      out += (node.textContent ?? '').replace(/\s+/g, ' ');
+      const text = (node.textContent ?? '').replace(/\s+/g, ' ');
+      // Obsidian renders a line break as "<br>\n"; that newline is not a space.
+      out += out.endsWith('\n') ? text.trimStart() : text;
       continue;
     }
     if (node.nodeType !== Node.ELEMENT_NODE) continue;
